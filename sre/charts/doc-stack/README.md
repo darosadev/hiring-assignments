@@ -34,7 +34,7 @@ The chart intentionally does **not** template the Namespace or the Grafana crede
 | --- | --- |
 | `values.yaml` | Defaults shared by every environment |
 | `values-kind.yaml` | Local kind cluster: local image names, `IfNotPresent` pull policy, default StorageClass |
-| `values-eks.yaml` | EKS: ECR image URLs, `Always` pull policy, `gp3` StorageClass, two app replicas, public Grafana ALB Ingress |
+| `values-eks.yaml` | EKS: ECR image URLs, `Always` pull policy, `gp3` StorageClass, two app replicas, shared public ALB Ingress for `doc-service` and Grafana |
 
 Override images, replicas, storage, and resources through your own values file when targeting a different cluster. Do not commit environment-specific secrets.
 
@@ -101,7 +101,7 @@ kubectl -n doc-system create secret generic grafana-admin \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Install with the EKS values file. `values-eks.yaml` points the four images at Amazon ECR, enables a `gp3` StorageClass (created before the PVCs), configures Grafana to serve from the `/grafana/` subpath, and enables an internet-facing ALB Ingress for `grafana`. Run this from the repository root:
+Install with the EKS values file. `values-eks.yaml` points the four images at Amazon ECR, enables a `gp3` StorageClass (created before the PVCs), configures Grafana to serve from the `/grafana/` subpath, and enables a shared internet-facing ALB Ingress. Run this from the repository root:
 
 ```sh
 helm upgrade --install doc-stack ./sre/charts/doc-stack \
@@ -121,7 +121,7 @@ kubectl -n doc-system get ingress grafana \
   -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
 ```
 
-Only Grafana is exposed publicly at `http://<alb-hostname>/grafana/` (root `/` redirects there), protected by its admin login from the `grafana-admin` Secret. Grafana reaches Prometheus internally through Kubernetes DNS (`http://prometheus:9090`), while Prometheus scrapes `doc-service` internally. `doc-service`, `dummy-service`, and Prometheus stay on ClusterIP Services.
+The ALB routes `http://<alb-hostname>/grafana/` to Grafana (protected by its admin login from the `grafana-admin` Secret) and preserves the document routes: `http://<alb-hostname>/<numeric-id>` goes to `doc-service`. Non-`/grafana` paths such as `/health` and `/metrics` also go to `doc-service`. Grafana reaches Prometheus internally through Kubernetes DNS (`http://prometheus:9090`), while Prometheus scrapes `doc-service` internally. All workloads use ClusterIP Services; `dummy-service` and Prometheus have no public route.
 
 The workflow publishes `latest` and `<branch>-<YYYYMMDDHHMM>`. Pin a specific build by overriding the four tags:
 
@@ -140,11 +140,11 @@ If you deploy to another AWS account or region, update the registry in `values-e
 
 ### Manual production deploy from GitHub Actions
 
-The workflow at [`.github/workflows/deploy-prod.yml`](../../../.github/workflows/deploy-prod.yml) is triggered manually via **Actions → Deploy to production → Run workflow** with an `image_tag` input. It installs the AWS Load Balancer Controller, automates the namespace and Grafana Secret, runs `helm upgrade --install` with all four workloads pinned to the supplied tag, and prints the public Grafana URL and dashboard URL. Grafana credentials come from the `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` repository secrets. See [the Terraform deploy pipeline section](../../terraform/README.md#github-actions-deploy-pipeline) for the required AWS user and repository secrets.
+The workflow at [`.github/workflows/deploy-prod.yml`](../../../.github/workflows/deploy-prod.yml) is triggered manually via **Actions → Deploy to production → Run workflow** with an `image_tag` input. It installs the AWS Load Balancer Controller, automates the namespace and Grafana Secret, runs `helm upgrade --install` with all four workloads pinned to the supplied tag, verifies both public backends, and prints the document, Grafana, and dashboard URLs. Grafana credentials come from the `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` repository secrets. See [the Terraform deploy pipeline section](../../terraform/README.md#github-actions-deploy-pipeline) for the required AWS user and repository secrets.
 
 ## Access
 
-On EKS, Grafana is reachable at `http://<alb-hostname>/grafana/` using the public ALB DNS name shown by `kubectl -n doc-system get ingress grafana`; sign in with the credentials stored in the `grafana-admin` Secret. Its dashboard is at `http://<alb-hostname>/grafana/d/doc-service-overview/doc-service-overview`. Prometheus, `doc-service`, and `dummy-service` remain internal. On kind, and for internal EKS components, forward ClusterIP Services for local access, each in its own terminal:
+On EKS, use the public ALB DNS name shown by `kubectl -n doc-system get ingress grafana`. Documents are available at `http://<alb-hostname>/<numeric-id>` (for example `/1` or `/529852`), with `doc-service` health and metrics at `/health` and `/metrics`. Grafana is reachable at `http://<alb-hostname>/grafana/`; sign in with the credentials stored in the `grafana-admin` Secret. Its dashboard is at `http://<alb-hostname>/grafana/d/doc-service-overview/doc-service-overview`. Prometheus and `dummy-service` remain internal. On kind, and for internal EKS components, forward ClusterIP Services for local access, each in its own terminal:
 
 ```sh
 kubectl -n doc-system port-forward svc/doc-service 8080:8080

@@ -136,15 +136,17 @@ jobs:
               -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
             if [ -n "$alb_host" ]; then
               url="http://${alb_host}"
-              if curl -fsS --max-time 10 "${url}/grafana/api/health"; then
+              if curl -fsS --max-time 10 "${url}/health" && curl -fsS --max-time 10 -o /dev/null "${url}/1" && curl -fsS --max-time 10 "${url}/grafana/api/health"; then
                 echo
+                echo "Document URL: ${url}/1"
                 echo "Public Grafana URL: ${url}/grafana/"
                 echo "Dashboard URL: ${url}/grafana/d/doc-service-overview/doc-service-overview"
+                echo "### Document URL: ${url}/1" >> "$GITHUB_STEP_SUMMARY"
                 echo "### Public Grafana URL: ${url}/grafana/" >> "$GITHUB_STEP_SUMMARY"
                 echo "### Dashboard URL: ${url}/grafana/d/doc-service-overview/doc-service-overview" >> "$GITHUB_STEP_SUMMARY"
                 exit 0
               fi
-              echo "Waiting for ${url}/grafana/api/health (DNS or ALB not ready yet)..."
+              echo "Waiting for ${url}/health, ${url}/1, and ${url}/grafana/api/health (DNS or ALB not ready yet)..."
             else
               echo "Waiting for Ingress to receive an ALB hostname..."
             fi
@@ -152,7 +154,7 @@ jobs:
           done
 
           if [ -n "$url" ]; then
-            echo "ALB hostname is ${url}, but /grafana/api/health did not respond within 10 minutes." >&2
+            echo "ALB hostname is ${url}, but the public health/document checks did not all respond within 10 minutes." >&2
           else
             echo "Ingress has no ALB hostname after 10 minutes; check the AWS Load Balancer Controller logs." >&2
           fi

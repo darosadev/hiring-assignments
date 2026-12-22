@@ -27,6 +27,7 @@ docService:
   service:
     type: ClusterIP
     port: 8080
+    annotations: {}
   resources:
     requests:
       cpu: 50m
@@ -68,6 +69,7 @@ grafana:
   service:
     type: ClusterIP
     port: 3000
+    annotations: {}
   server:
     # Leave empty/false for root-path access (local kind). EKS sets these so
     # Grafana is served under the ALB's /grafana path.
@@ -91,8 +93,9 @@ grafana:
 
 ingress:
   # EKS enables this with an internet-facing AWS Application Load Balancer.
-  # Local kind keeps it disabled. The public Ingress targets Grafana only;
-  # Prometheus, doc-service, and dummy-service stay on ClusterIP Services.
+  # Local kind keeps it disabled. EKS uses one shared Ingress: /grafana routes
+  # to Grafana; all other paths preserve doc-service's original public routes.
+  # Prometheus and dummy-service stay internal.
   enabled: false
   className: alb
   annotations: {}

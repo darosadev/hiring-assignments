@@ -5,6 +5,10 @@ metadata:
   labels:
     app.kubernetes.io/name: {{ .Values.grafana.name }}
     {{- include "doc-stack.labels" . | nindent 4 }}
+  {{- with .Values.grafana.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   type: {{ .Values.grafana.service.type }}
   selector:

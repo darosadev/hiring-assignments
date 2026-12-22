@@ -5,6 +5,10 @@ metadata:
   labels:
     app.kubernetes.io/name: {{ .Values.docService.name }}
     {{- include "doc-stack.labels" . | nindent 4 }}
+  {{- with .Values.docService.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   type: {{ .Values.docService.service.type }}
   selector:

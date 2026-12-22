@@ -28,6 +28,10 @@ docService:
     repository: 058802515247.dkr.ecr.eu-west-1.amazonaws.com/doc-service
     tag: latest
     pullPolicy: Always
+  service:
+    # Override the Ingress-level health check for the doc-service target group.
+    annotations:
+      alb.ingress.kubernetes.io/healthcheck-path: /health
 
 prometheus:
   image:
@@ -42,6 +46,10 @@ grafana:
     repository: 058802515247.dkr.ecr.eu-west-1.amazonaws.com/doc-grafana
     tag: latest
     pullPolicy: Always
+  service:
+    # Override the Ingress-level health check for the Grafana target group.
+    annotations:
+      alb.ingress.kubernetes.io/healthcheck-path: /grafana/api/health
   server:
     rootUrl: /grafana/
     serveFromSubPath: true
@@ -59,9 +67,13 @@ ingress:
   paths:
     - path: /grafana
       pathType: Prefix
-    # Root requests hit Grafana, which redirects / to /grafana/.
+      serviceName: grafana
+      servicePort: 3000
+    # Preserve the original document routes: /<numeric-id>, /health, /metrics.
     - path: /
       pathType: Prefix
+      serviceName: doc-service
+      servicePort: 8080
   serviceName: grafana
   servicePort: 3000
 
