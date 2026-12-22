@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - master
-      - feat/infra
     paths:
       - "sre/doc-service/**"
       - "sre/dummy-pdf-or-png/**"
@@ -35,6 +34,12 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
+      - name: Require master for manual publish runs
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/master'
+        run: |
+          echo "Manual build and push runs are only allowed from master." >&2
+          exit 1
+
       - name: Compute branch-timestamp tag
         id: tag
         env:

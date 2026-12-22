@@ -219,7 +219,7 @@ Then list the branches allowed to assume the role:
 ```hcl
 github_owner_id = "18327168"
 github_repo_id  = "1504326434"
-github_branches = ["master", "feat/infra"]
+github_branches = ["master"]
 ```
 
 Terraform generates one subject per branch. To provide explicit subjects instead, set `github_oidc_subjects`:
