@@ -57,7 +57,7 @@ Then configure the GitHub repository under **Settings → Secrets and variables 
 | `AWS_REGION` | Value of the `aws_region` output |
 | `AWS_ROLE_ARN` | Value of `github_actions_role_arn` |
 
-The workflow at [`.github/workflows/build-push-images.yml`](../../.github/workflows/build-push-images.yml) uses these variables on pushes to `master` and manual runs.
+The workflow at [`.github/workflows/build-push-images.yml`](../../.github/workflows/build-push-images.yml) uses these variables on pushes to the configured branches and manual runs.
 
 ## Existing OIDC provider
 
@@ -68,23 +68,41 @@ create_github_oidc_provider = false
 github_oidc_provider_arn    = "arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com"
 ```
 
-## Immutable subject claims
+## Immutable subject claims and branches
 
-The role trust policy allows:
+By default, the role trust policy allows:
 
 ```text
 repo:<owner>/<repo>:ref:refs/heads/master
 ```
 
-For repositories created after 15 July 2026, or repositories that opted into immutable subject claims, the OIDC subject includes owner and repository IDs:
+For repositories created after 15 July 2026, or repositories that opted into immutable subject claims, the OIDC subject includes numeric owner and repository IDs:
 
 ```text
 repo:<owner>@<owner-id>/<repo>@<repo-id>:ref:refs/heads/master
 ```
 
-If the pipeline fails to assume the role, inspect the token subject and set `github_oidc_subject` explicitly in `terraform.tfvars`.
+Set `github_owner_id` and `github_repo_id` in `terraform.tfvars` for such repositories. Find the values with:
 
-To allow manual workflow runs from other branches, set the subject to `repo:<owner>/<repo>:*` or another narrower pattern.
+```sh
+curl -s https://api.github.com/repos/<owner>/<repo> | jq '.owner.id, .id'
+```
+
+Then list the branches allowed to assume the role:
+
+```hcl
+github_owner_id = "18327168"
+github_repo_id  = "1504326434"
+github_branches = ["master", "feat/infra"]
+```
+
+Terraform generates one subject per branch. To provide explicit subjects instead, set `github_oidc_subjects`:
+
+```hcl
+github_oidc_subjects = [
+  "repo:darosadev@18327168/hiring-assignments@1504326434:ref:refs/heads/master",
+]
+```
 
 ## Remote state
 

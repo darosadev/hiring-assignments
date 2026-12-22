@@ -22,16 +22,33 @@ variable "github_repo" {
   default     = "hiring-assignments"
 }
 
-variable "github_branch" {
-  description = "Branch allowed to assume the publish role when using a branch-scoped subject."
-  type        = string
-  default     = "master"
-}
-
-variable "github_oidc_subject" {
-  description = "Optional explicit OIDC sub claim. Leave empty to derive repo:<owner>/<repo>:ref:refs/heads/<branch>."
+variable "github_owner_id" {
+  description = "Optional numeric GitHub owner ID for immutable subject claims."
   type        = string
   default     = ""
+}
+
+variable "github_repo_id" {
+  description = "Optional numeric GitHub repository ID for immutable subject claims."
+  type        = string
+  default     = ""
+}
+
+variable "github_branches" {
+  description = "Branches allowed to assume the publish role."
+  type        = list(string)
+  default     = ["master"]
+
+  validation {
+    condition     = length(var.github_branches) > 0
+    error_message = "Provide at least one GitHub branch."
+  }
+}
+
+variable "github_oidc_subjects" {
+  description = "Optional explicit OIDC sub claims. When empty, subjects are derived from the repository and branches."
+  type        = list(string)
+  default     = []
 }
 
 variable "create_github_oidc_provider" {

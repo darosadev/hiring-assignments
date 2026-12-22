@@ -1,14 +1,24 @@
 # Copy to terraform.tfvars and replace the values for your account and repository.
-aws_region     = "eu-west-1"
-project_name   = "doc-stack"
-github_owner   = "darosadev"
-github_repo    = "hiring-assignments"
-github_branch  = "master"
+aws_region   = "eu-west-1"
+project_name = "doc-stack"
+github_owner = "darosadev"
+github_repo  = "hiring-assignments"
+
+# Branches whose pushes may assume the publish role.
+github_branches = ["master"]
+
+# Repositories created after 15 July 2026 (or using immutable subject claims) need
+# the numeric GitHub owner and repository IDs in the OIDC subject.
+# Find them with:
+#   curl -s https://api.github.com/repos/<owner>/<repo> | jq '.owner.id, .id'
+# github_owner_id = "123456"
+# github_repo_id  = "789012"
+
+# Optional explicit subjects override the derived branch list.
+# github_oidc_subjects = [
+#   "repo:darosadev@123456/hiring-assignments@789012:ref:refs/heads/master",
+# ]
 
 # Set to false and provide an ARN if the AWS account already has GitHub's OIDC provider.
 # create_github_oidc_provider = false
 # github_oidc_provider_arn    = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
-
-# Repositories created after 15 July 2026, or repositories using immutable subject claims,
-# may need an explicit subject such as:
-# github_oidc_subject = "repo:darosadev@123456/hiring-assignments@789012:ref:refs/heads/master"

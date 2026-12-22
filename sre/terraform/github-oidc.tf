@@ -2,8 +2,17 @@ locals {
   github_oidc_url          = "https://token.actions.githubusercontent.com"
   github_oidc_audience     = "sts.amazonaws.com"
   github_oidc_provider_arn = var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : var.github_oidc_provider_arn
-  github_oidc_subject      = var.github_oidc_subject != "" ? var.github_oidc_subject : "repo:${var.github_owner}/${var.github_repo}:ref:refs/heads/${var.github_branch}"
-  ecr_repository_arns      = [for repo in aws_ecr_repository.images : repo.arn]
+  github_repository_subject = (
+    var.github_owner_id != "" && var.github_repo_id != ""
+    ? "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repo}@${var.github_repo_id}"
+    : "repo:${var.github_owner}/${var.github_repo}"
+  )
+  github_oidc_subjects = (
+    length(var.github_oidc_subjects) > 0
+    ? var.github_oidc_subjects
+    : [for branch in var.github_branches : "${local.github_repository_subject}:ref:refs/heads/${branch}"]
+  )
+  ecr_repository_arns = [for repo in aws_ecr_repository.images : repo.arn]
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
@@ -32,7 +41,7 @@ data "aws_iam_policy_document" "github_assume_role" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = [local.github_oidc_subject]
+      values   = local.github_oidc_subjects
     }
   }
 }
