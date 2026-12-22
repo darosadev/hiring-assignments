@@ -34,6 +34,7 @@ The chart intentionally does **not** template the Namespace or the Grafana crede
 | --- | --- |
 | `values.yaml` | Defaults shared by every environment |
 | `values-kind.yaml` | Local kind cluster: local image names, `IfNotPresent` pull policy, default StorageClass |
+| `values-eks.yaml` | EKS: ECR image URLs, `Always` pull policy, `gp3` StorageClass, two app replicas |
 
 Override images, replicas, storage, and resources through your own values file when targeting a different cluster. Do not commit environment-specific secrets.
 
@@ -78,6 +79,54 @@ helm upgrade --install doc-stack ./charts/doc-stack \
 ```
 
 `upgrade --install` is idempotent: it installs on the first run and upgrades afterwards.
+
+## Deploy to EKS
+
+The EKS cluster, VPC, and EBS CSI driver are provisioned by the Terraform stack in [`../../terraform`](../../terraform). After `terraform apply`:
+
+```sh
+aws eks update-kubeconfig --region eu-west-1 --name doc-stack
+kubectl config current-context
+kubectl get nodes
+```
+
+Create the namespace and the Grafana Secret before installing, because the chart does not template either:
+
+```sh
+kubectl create namespace doc-system --dry-run=client -o yaml | kubectl apply -f -
+
+kubectl -n doc-system create secret generic grafana-admin \
+  --from-literal=admin-user=admin \
+  --from-literal=admin-password='replace-with-a-secure-password' \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Install with the EKS values file. `values-eks.yaml` points the four images at Amazon ECR and enables a `gp3` StorageClass, which the chart creates before the PVCs. Run this from the repository root:
+
+```sh
+helm upgrade --install doc-stack ./sre/charts/doc-stack \
+  --namespace doc-system \
+  --create-namespace \
+  -f ./sre/charts/doc-stack/values-eks.yaml \
+  --wait --timeout 10m
+```
+
+Nodes pull from ECR through the managed node group's IAM role, which includes `AmazonEC2ContainerRegistryReadOnly`. No image pull Secret is required.
+
+The workflow publishes `latest` and `<branch>-<YYYYMMDDHHMM>`. Pin a specific build by overriding the four tags:
+
+```sh
+helm upgrade --install doc-stack ./sre/charts/doc-stack \
+  --namespace doc-system \
+  -f ./sre/charts/doc-stack/values-eks.yaml \
+  --set docService.image.tag=feat-infra-202612221145 \
+  --set dummyService.image.tag=feat-infra-202612221145 \
+  --set prometheus.image.tag=feat-infra-202612221145 \
+  --set grafana.image.tag=feat-infra-202612221145 \
+  --wait --timeout 10m
+```
+
+If you deploy to another AWS account or region, update the registry in `values-eks.yaml`. The `ecr_registry` Terraform output prints the correct value.
 
 ## Access
 
@@ -201,6 +250,7 @@ charts/doc-stack/
 ├── Chart.yaml
 ├── values.yaml
 ├── values-kind.yaml
+├── values-eks.yaml
 ├── dashboards/
 │   └── doc-service.json
 └── templates/
@@ -219,7 +269,8 @@ charts/doc-stack/
     ├── grafana-dashboards-configmap.yaml
     ├── grafana-deployment.yaml
     ├── grafana-pvc.yaml
-    └── grafana-service.yaml
+    ├── grafana-service.yaml
+    └── storageclass.yaml
 ```
 
 ## Validate changes

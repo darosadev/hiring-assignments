@@ -22,3 +22,28 @@ output "ecr_repositories" {
     }
   }
 }
+
+output "ecr_registry" {
+  description = "ECR registry host used by the EKS Helm values."
+  value       = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.aws_region}.amazonaws.com"
+}
+
+output "eks_cluster_name" {
+  description = "EKS cluster name."
+  value       = module.eks.cluster_name
+}
+
+output "eks_cluster_endpoint" {
+  description = "EKS cluster API endpoint."
+  value       = module.eks.cluster_endpoint
+}
+
+output "eks_update_kubeconfig" {
+  description = "Command that writes the EKS cluster into the local kubeconfig."
+  value       = "aws eks update-kubeconfig --region ${var.aws_region} --name ${module.eks.cluster_name}"
+}
+
+output "eks_node_group_name" {
+  description = "Managed node group name."
+  value       = module.eks.eks_managed_node_groups["default"].node_group_id
+}

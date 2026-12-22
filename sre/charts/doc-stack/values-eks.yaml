@@ -1,0 +1,50 @@
+# EKS values: pull the images published by GitHub Actions from Amazon ECR.
+#
+# The registry below belongs to the AWS account used for this assignment
+# (eu-west-1). Change it if you deploy to another account or region; the
+# `ecr_registry` Terraform output prints the correct value.
+#
+# The workflow publishes two tags per image: `latest` and
+# `<branch>-<YYYYMMDDHHMM>`. `latest` is convenient for a demo; pin the
+# branch-timestamp tag for a reproducible deployment, for example:
+#
+#   helm upgrade --install doc-stack ./charts/doc-stack \
+#     -n doc-system -f ./charts/doc-stack/values-eks.yaml \
+#     --set docService.image.tag=feat-infra-202612221145 \
+#     --set dummyService.image.tag=feat-infra-202612221145 \
+#     --set prometheus.image.tag=feat-infra-202612221145 \
+#     --set grafana.image.tag=feat-infra-202612221145
+
+dummyService:
+  replicas: 2
+  image:
+    repository: 058802515247.dkr.ecr.eu-west-1.amazonaws.com/dummy-service
+    tag: latest
+    pullPolicy: Always
+
+docService:
+  replicas: 2
+  image:
+    repository: 058802515247.dkr.ecr.eu-west-1.amazonaws.com/doc-service
+    tag: latest
+    pullPolicy: Always
+
+prometheus:
+  image:
+    repository: 058802515247.dkr.ecr.eu-west-1.amazonaws.com/doc-prometheus
+    tag: latest
+    pullPolicy: Always
+  persistence:
+    storageClass: gp3
+
+grafana:
+  image:
+    repository: 058802515247.dkr.ecr.eu-west-1.amazonaws.com/doc-grafana
+    tag: latest
+    pullPolicy: Always
+  persistence:
+    storageClass: gp3
+
+storageClass:
+  create: true
+  name: gp3

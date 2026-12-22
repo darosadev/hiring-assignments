@@ -83,3 +83,9 @@ grafana:
     limits:
       cpu: "1"
       memory: 1Gi
+
+storageClass:
+  # EKS uses the gp3 StorageClass created by this chart. Leave disabled for kind,
+  # which already provides a default StorageClass.
+  create: false
+  name: gp3

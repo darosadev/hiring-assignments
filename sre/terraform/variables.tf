@@ -106,3 +106,73 @@ variable "ecr_untagged_image_retention_days" {
     error_message = "ecr_untagged_image_retention_days must be at least 1."
   }
 }
+
+variable "eks_cluster_name" {
+  description = "Name of the EKS cluster."
+  type        = string
+  default     = "doc-stack"
+}
+
+variable "kubernetes_version" {
+  description = "Kubernetes version for the EKS cluster."
+  type        = string
+  default     = "1.37"
+}
+
+variable "vpc_cidr" {
+  description = "CIDR block for the EKS VPC."
+  type        = string
+  default     = "10.0.0.0/16"
+}
+
+variable "eks_availability_zone_count" {
+  description = "Number of availability zones used for the VPC and node group."
+  type        = number
+  default     = 3
+
+  validation {
+    condition     = var.eks_availability_zone_count >= 2 && var.eks_availability_zone_count <= 4
+    error_message = "eks_availability_zone_count must be between 2 and 4."
+  }
+}
+
+variable "eks_node_instance_types" {
+  description = "Instance types for the managed node group. Must be free-tier eligible on Free-plan AWS accounts; t3.medium is not."
+  type        = list(string)
+  default     = ["c7i-flex.large"]
+
+  validation {
+    condition     = length(var.eks_node_instance_types) > 0
+    error_message = "Provide at least one instance type."
+  }
+}
+
+variable "eks_node_desired_size" {
+  description = "Desired number of worker nodes."
+  type        = number
+  default     = 2
+}
+
+variable "eks_node_min_size" {
+  description = "Minimum number of worker nodes."
+  type        = number
+  default     = 2
+}
+
+variable "eks_node_max_size" {
+  description = "Maximum number of worker nodes."
+  type        = number
+  default     = 3
+}
+
+variable "eks_node_disk_size" {
+  description = "Root volume size in GiB for each worker node."
+  type        = number
+  default     = 20
+}
+
+variable "eks_admin_principals" {
+  description = "Additional IAM principal ARNs (users or roles) to grant cluster-admin access through EKS access entries."
+  type        = list(string)
+  default     = []
+}

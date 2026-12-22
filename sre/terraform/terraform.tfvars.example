@@ -22,3 +22,22 @@ github_branches = ["master"]
 # Set to false and provide an ARN if the AWS account already has GitHub's OIDC provider.
 # create_github_oidc_provider = false
 # github_oidc_provider_arn    = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+
+# EKS cluster and worker nodes.
+eks_cluster_name            = "doc-stack"
+kubernetes_version          = "1.37"
+vpc_cidr                    = "10.0.0.0/16"
+eks_availability_zone_count = 3
+# New AWS accounts on the Free plan can only launch free-tier-eligible instance
+# types. t3.medium is not eligible; c7i-flex.large is x86_64 with 4 GiB memory.
+eks_node_instance_types     = ["c7i-flex.large"]
+eks_node_desired_size       = 2
+eks_node_min_size           = 2
+eks_node_max_size           = 3
+eks_node_disk_size          = 20
+
+# Additional IAM users or roles that should have cluster-admin access through
+# EKS access entries, for example an IAM user used to browse the AWS console.
+# eks_admin_principals = [
+#   "arn:aws:iam::123456789012:user/console-admin",
+# ]
