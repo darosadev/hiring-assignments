@@ -75,6 +75,12 @@ jobs:
             --set-string "serviceAccount.annotations.eks\.amazonaws\.com/role-arn=${role_arn}" \
             --wait --timeout 5m
 
+          # The chart regenerates the webhook certificate on every Helm upgrade.
+          # Restart the controller so all pods load the new certificate before
+          # any Ingress objects are updated.
+          kubectl -n kube-system rollout restart deployment/aws-load-balancer-controller
+          kubectl -n kube-system rollout status deployment/aws-load-balancer-controller --timeout=5m
+
       - name: Create namespace and Grafana Secret
         env:
           GRAFANA_ADMIN_USER: ${{ secrets.GRAFANA_ADMIN_USER }}
