@@ -98,10 +98,10 @@ resource "aws_eks_access_entry" "admins" {
 }
 
 resource "aws_eks_access_policy_association" "admins" {
-  for_each = aws_eks_access_entry.admins
+  for_each = toset(var.eks_admin_principals)
 
   cluster_name  = module.eks.cluster_name
-  principal_arn = each.value.principal_arn
+  principal_arn = each.value
   policy_arn    = "arn:${data.aws_partition.current.partition}:eks::aws:cluster-access-policy/AmazonEKSAdminPolicy"
 
   access_scope {

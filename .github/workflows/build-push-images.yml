@@ -29,6 +29,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  prepare:
+    name: Prepare image tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Compute branch-timestamp tag
+        id: tag
+        env:
+          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
+        run: |
+          safe_branch="$(printf '%s' "$BRANCH_NAME" | sed 's#[^A-Za-z0-9._-]#-#g')"
+          timestamp="$(date -u +%Y%m%d%H%M)"
+          tag="${safe_branch}-${timestamp}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
   test:
     name: Test doc-service
     runs-on: ubuntu-latest
@@ -54,7 +70,9 @@ jobs:
 
   publish:
     name: Publish ${{ matrix.image }}
-    needs: test
+    needs:
+      - test
+      - prepare
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -100,15 +118,6 @@ jobs:
             echo "value=${{ steps.login-ecr.outputs.registry }}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Compute branch-timestamp tag
-        id: branch_tag
-        env:
-          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
-        run: |
-          safe_branch="$(printf '%s' "$BRANCH_NAME" | sed 's#[^A-Za-z0-9._-]#-#g')"
-          timestamp="$(date -u +%Y%m%d%H%M)"
-          echo "tag=${safe_branch}-${timestamp}" >> "$GITHUB_OUTPUT"
-
       - name: Build and push image
         uses: docker/build-push-action@v6
         with:
@@ -117,7 +126,7 @@ jobs:
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: |
-            ${{ steps.registry.outputs.value }}/${{ matrix.repo }}:${{ steps.branch_tag.outputs.tag }}
+            ${{ steps.registry.outputs.value }}/${{ matrix.repo }}:${{ needs.prepare.outputs.tag }}
             ${{ steps.registry.outputs.value }}/${{ matrix.repo }}:latest
           cache-from: type=gha,scope=${{ matrix.repo }}
           cache-to: type=gha,mode=max,scope=${{ matrix.repo }}

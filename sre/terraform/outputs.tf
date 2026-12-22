@@ -47,3 +47,18 @@ output "eks_node_group_name" {
   description = "Managed node group name."
   value       = module.eks.eks_managed_node_groups["default"].node_group_id
 }
+
+output "github_deploy_user_name" {
+  description = "IAM user for the GitHub Actions deploy workflow."
+  value       = aws_iam_user.github_deploy.name
+}
+
+output "github_deploy_user_arn" {
+  description = "ARN of the IAM user for the GitHub Actions deploy workflow."
+  value       = aws_iam_user.github_deploy.arn
+}
+
+output "aws_load_balancer_controller_role_arn" {
+  description = "IRSA role ARN for the AWS Load Balancer Controller."
+  value       = aws_iam_role.aws_load_balancer_controller.arn
+}

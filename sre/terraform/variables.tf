@@ -176,3 +176,9 @@ variable "eks_admin_principals" {
   type        = list(string)
   default     = []
 }
+
+variable "github_deploy_user_name" {
+  description = "IAM user used by the GitHub Actions deploy workflow. Create its access key manually and store it in GitHub secrets."
+  type        = string
+  default     = "github-actions-deploy"
+}

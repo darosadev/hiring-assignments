@@ -84,6 +84,15 @@ grafana:
       cpu: "1"
       memory: 1Gi
 
+ingress:
+  # EKS enables this with an internet-facing AWS Application Load Balancer.
+  # Local kind keeps it disabled.
+  enabled: false
+  className: alb
+  annotations: {}
+  path: /
+  pathType: Prefix
+
 storageClass:
   # EKS uses the gp3 StorageClass created by this chart. Leave disabled for kind,
   # which already provides a default StorageClass.

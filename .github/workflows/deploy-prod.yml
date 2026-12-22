@@ -1,0 +1,140 @@
+name: Deploy to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "ECR image tag to deploy (for example master-202612221145)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy doc-stack to EKS
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME || 'doc-stack' }}
+      NAMESPACE: doc-system
+      AWS_LOAD_BALANCER_CONTROLLER_CHART_VERSION: "3.8.0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Resolve image tag
+        id: image_tag
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+        run: |
+          tag="$(printf '%s' "$INPUT_TAG" | tr -d '[:space:]')"
+          if [ -z "$tag" ]; then
+            echo "image_tag must not be empty" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Deploying image tag: $tag"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER_NAME"
+
+      - name: Install or upgrade AWS Load Balancer Controller
+        run: |
+          set -euo pipefail
+
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          vpc_id="$(aws eks describe-cluster --name "$EKS_CLUSTER_NAME" --query 'cluster.resourcesVpcConfig.vpcId' --output text)"
+          role_arn="arn:aws:iam::${account_id}:role/${EKS_CLUSTER_NAME}-aws-load-balancer-controller"
+
+          helm repo add eks https://aws.github.io/eks-charts --force-update
+          helm repo update eks
+          helm upgrade --install aws-load-balancer-controller eks/aws-load-balancer-controller \
+            --namespace kube-system \
+            --version "$AWS_LOAD_BALANCER_CONTROLLER_CHART_VERSION" \
+            --set clusterName="$EKS_CLUSTER_NAME" \
+            --set region="$AWS_REGION" \
+            --set vpcId="$vpc_id" \
+            --set-string "serviceAccount.annotations.eks\.amazonaws\.com/role-arn=${role_arn}" \
+            --wait --timeout 5m
+
+      - name: Create namespace and Grafana Secret
+        env:
+          GRAFANA_ADMIN_USER: ${{ secrets.GRAFANA_ADMIN_USER }}
+          GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$GRAFANA_ADMIN_USER" ] || [ -z "$GRAFANA_ADMIN_PASSWORD" ]; then
+            echo "GRAFANA_ADMIN_USER and GRAFANA_ADMIN_PASSWORD repository secrets must be set" >&2
+            exit 1
+          fi
+
+          kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+
+          umask 077
+          secret_file="$(mktemp)"
+          trap 'rm -f "$secret_file"' EXIT
+          {
+            printf 'admin-user=%s\n' "$GRAFANA_ADMIN_USER"
+            printf 'admin-password=%s\n' "$GRAFANA_ADMIN_PASSWORD"
+          } > "$secret_file"
+
+          kubectl -n "$NAMESPACE" create secret generic grafana-admin \
+            --from-env-file="$secret_file" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Helm upgrade
+        env:
+          IMAGE_TAG: ${{ steps.image_tag.outputs.tag }}
+        run: |
+          helm upgrade --install doc-stack ./sre/charts/doc-stack \
+            --namespace "$NAMESPACE" \
+            --create-namespace \
+            -f ./sre/charts/doc-stack/values-eks.yaml \
+            --set docService.image.tag="$IMAGE_TAG" \
+            --set dummyService.image.tag="$IMAGE_TAG" \
+            --set prometheus.image.tag="$IMAGE_TAG" \
+            --set grafana.image.tag="$IMAGE_TAG" \
+            --atomic --wait --timeout 10m
+
+      - name: Verify deployment and public URL
+        run: |
+          set -euo pipefail
+
+          kubectl -n "$NAMESPACE" get deployments,pods,services,pvc
+          kubectl -n "$NAMESPACE" get ingress
+          helm -n "$NAMESPACE" status doc-stack
+
+          for _ in $(seq 1 30); do
+            alb_host="$(kubectl -n "$NAMESPACE" get ingress doc-service \
+              -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+            if [ -n "$alb_host" ]; then
+              url="http://${alb_host}"
+              echo "Public URL: ${url}"
+              echo "### Public URL: ${url}" >> "$GITHUB_STEP_SUMMARY"
+              curl -fsS --max-time 10 --retry 12 --retry-delay 10 --retry-all-errors "${url}/health"
+              exit 0
+            fi
+            sleep 10
+          done
+
+          echo "Ingress has no ALB hostname yet; check the AWS Load Balancer Controller logs." >&2
+          exit 1

@@ -5,10 +5,12 @@ This Terraform stack provisions the AWS infrastructure for the document service:
 - A VPC across three availability zones with private node subnets, public subnets, and a single NAT gateway
 - An EKS cluster with a managed node group of two `c7i-flex.large` nodes (AL2023)
 - The EBS CSI driver addon with a scoped IRSA role so the `gp3` StorageClass can provision volumes
+- An IRSA role and IAM policy for the AWS Load Balancer Controller so an Ingress can create a public ALB
 - Four Amazon ECR repositories: `dummy-service`, `doc-service`, `doc-prometheus`, `doc-grafana`
 - Push-on-push image scanning and a lifecycle rule for untagged images
 - The GitHub Actions OIDC identity provider (unless one already exists)
 - An IAM role scoped to this repository and branches with permission to push to those repositories
+- An IAM user `github-actions-deploy` with EKS cluster-admin access for the production deploy workflow (access key created manually and stored in GitHub secrets)
 
 Kubernetes workloads remain managed by the Helm chart in [`../charts/doc-stack`](../charts/doc-stack). Terraform does not create Deployments, Services, or PVCs.
 
@@ -19,11 +21,14 @@ Kubernetes workloads remain managed by the Helm chart in [`../charts/doc-stack`]
 | `versions.tf` | Terraform and AWS provider constraints |
 | `providers.tf` | AWS provider, default tags, and account/partition data sources |
 | `variables.tf` | Region, GitHub repository, ECR, EKS, and node settings |
-| `vpc.tf` | VPC, subnets, NAT gateway, and route tables |
+| `vpc.tf` | VPC, subnets, NAT gateway, route tables, and ELB discovery tags |
 | `eks.tf` | EKS cluster, managed node group, addons, and the EBS CSI IRSA role |
+| `aws-load-balancer-controller.tf` | AWS Load Balancer Controller IAM policy and IRSA role |
+| `aws-load-balancer-controller-iam-policy.json` | AWS-managed policy document required by the controller |
 | `ecr.tf` | ECR repositories and lifecycle policies |
 | `github-oidc.tf` | GitHub OIDC provider, trust policy, and ECR permissions |
-| `outputs.tf` | Registry, cluster, role, and repository values |
+| `github-deploy.tf` | IAM user, EKS policy, access entry, and cluster-admin policy for the deploy workflow |
+| `outputs.tf` | Registry, cluster, role, deploy user, load balancer role, and repository values |
 | `terraform.tfvars.example` | Example variables file |
 
 ## Prerequisites
@@ -75,6 +80,8 @@ The EKS stack creates:
 | Node group | `default`, two `c7i-flex.large` on-demand nodes, AL2023, 20 GiB root volume, autoscaling 2–3 |
 | Addons | `vpc-cni`, `coredns`, `kube-proxy`, `aws-ebs-csi-driver` |
 | EBS CSI role | IRSA role `${eks_cluster_name}-ebs-csi-driver` with `AmazonEBSCSIDriverPolicy` |
+| Load balancer controller role | IRSA role `${eks_cluster_name}-aws-load-balancer-controller` with the controller IAM policy |
+| Subnet tags | Private and public subnets tagged for ELB discovery and `kubernetes.io/cluster/${eks_cluster_name}=shared` |
 
 After `terraform apply`, point `kubectl` at the cluster:
 
@@ -107,13 +114,74 @@ helm upgrade --install doc-stack ./sre/charts/doc-stack \
   --wait --timeout 10m
 ```
 
-`values-eks.yaml` points the four images at the ECR registry and enables the chart's `gp3` StorageClass. See the [chart README](../charts/doc-stack/README.md#deploy-to-eks) for the namespace and Grafana Secret setup and for pinning a build tag.
+`values-eks.yaml` points the four images at the ECR registry, enables the chart's `gp3` StorageClass, and enables an internet-facing ALB Ingress for `doc-service`. The AWS Load Balancer Controller must be installed (the deploy workflow installs it automatically; see below for the manual command). See the [chart README](../charts/doc-stack/README.md#deploy-to-eks) for the namespace and Grafana Secret setup and for pinning a build tag.
 
 The `ecr_registry` output prints the registry host to use if you deploy to another account or region.
 
+### GitHub Actions deploy pipeline
+
+Terraform also creates the IAM user `github-actions-deploy` (configurable with `github_deploy_user_name`) and grants it cluster-admin through an EKS access entry. The deploy workflow does not use OIDC; it authenticates with an access key for this user stored in GitHub repository secrets.
+
+After `terraform apply`, create an access key and add the GitHub repository secrets. Run this from a trusted terminal with the AWS CLI and GitHub CLI authenticated:
+
+```sh
+aws iam create-access-key \
+  --user-name github-actions-deploy \
+  --query 'AccessKey.[AccessKeyId,SecretAccessKey]' \
+  --output text | {
+    read -r key_id secret
+    printf '%s' "$key_id" | gh secret set AWS_ACCESS_KEY_ID
+    printf '%s' "$secret" | gh secret set AWS_SECRET_ACCESS_KEY
+  }
+```
+
+Or create the access key in **IAM → Users → `github-actions-deploy` → Security credentials** and add both values under **GitHub → Settings → Secrets and variables → Actions → Secrets**.
+
+Add the Grafana credentials as repository secrets as well:
+
+```sh
+printf '%s' 'admin' | gh secret set GRAFANA_ADMIN_USER
+openssl rand -base64 24 | tr -d '\n' | gh secret set GRAFANA_ADMIN_PASSWORD
+```
+
+Repository **variables** used by the workflows:
+
+| Variable | Value |
+| --- | --- |
+| `AWS_REGION` | `eu-west-1` (used by both workflows) |
+| `AWS_ROLE_ARN` | `terraform output -raw github_actions_role_arn` (build workflow OIDC) |
+| `EKS_CLUSTER_NAME` | Optional; defaults to `doc-stack` in the deploy workflow |
+
+The workflow at [`.github/workflows/deploy-prod.yml`](../../.github/workflows/deploy-prod.yml) is triggered **manually only**:
+
+- Open **Actions → Deploy to production → Run workflow** and enter a required `image_tag`, such as `master-202612221145` or `feat-infra-202612221145`
+- Installs or upgrades the AWS Load Balancer Controller (`3.8.0`) using the Terraform-created IRSA role
+- Creates or updates the `doc-system` namespace and the `grafana-admin` Secret from `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`
+- Runs `helm upgrade --install` with that tag and `--atomic --wait`
+- Waits for the public ALB hostname and verifies `http://<alb-hostname>/health`
+
+`build-push-images.yml` remains separate and still builds/publishes images to ECR on pushes and manual runs; it does not deploy. Rotate the deploy IAM user's access key periodically.
+
+To install the AWS Load Balancer Controller manually instead of through the workflow:
+
+```sh
+account_id="$(aws sts get-caller-identity --query Account --output text)"
+vpc_id="$(aws eks describe-cluster --name doc-stack --query 'cluster.resourcesVpcConfig.vpcId' --output text)"
+helm repo add eks https://aws.github.io/eks-charts --force-update
+helm repo update eks
+helm upgrade --install aws-load-balancer-controller eks/aws-load-balancer-controller \
+  --namespace kube-system \
+  --version 3.8.0 \
+  --set clusterName=doc-stack \
+  --set region=eu-west-1 \
+  --set vpcId="$vpc_id" \
+  --set-string "serviceAccount.annotations.eks\.amazonaws\.com/role-arn=arn:aws:iam::${account_id}:role/doc-stack-aws-load-balancer-controller" \
+  --wait --timeout 5m
+```
+
 ### Cost
 
-This stack creates billable resources: the EKS control plane, two `c7i-flex.large` instances, a NAT gateway, EBS volumes for the node group and PVCs, and a KMS key for cluster encryption. Destroy the cluster when you are done.
+This stack creates billable resources: the EKS control plane, two `c7i-flex.large` instances, a NAT gateway, EBS volumes for the node group and PVCs, a KMS key for cluster encryption, and an internet-facing Application Load Balancer once the Ingress is deployed. Destroy the cluster when you are done.
 
 Free-plan AWS accounts cannot launch `t3.medium` or other non-free-tier-eligible instance types. Use an eligible type such as `c7i-flex.large` (x86_64, 4 GiB), `t3.small` (2 GiB, tight for Prometheus), or `m7i-flex.large` (8 GiB). Do not use ARM types such as `t4g.*` unless you also switch the node AMI to ARM and rebuild images for `linux/arm64`.
 
@@ -186,7 +254,7 @@ terraform {
 terraform destroy
 ```
 
-`terraform destroy` removes the EKS cluster, node group, VPC, IAM resources, and ECR repositories.
+`terraform destroy` removes the EKS cluster, node group, VPC, IAM resources (including the deploy IAM user and its manually created access key, via `force_destroy = true`), and ECR repositories.
 
 Before destroying, delete the Helm release and its PVCs so the EBS volumes are removed with them:
 

@@ -34,7 +34,7 @@ The chart intentionally does **not** template the Namespace or the Grafana crede
 | --- | --- |
 | `values.yaml` | Defaults shared by every environment |
 | `values-kind.yaml` | Local kind cluster: local image names, `IfNotPresent` pull policy, default StorageClass |
-| `values-eks.yaml` | EKS: ECR image URLs, `Always` pull policy, `gp3` StorageClass, two app replicas |
+| `values-eks.yaml` | EKS: ECR image URLs, `Always` pull policy, `gp3` StorageClass, two app replicas, public ALB Ingress |
 
 Override images, replicas, storage, and resources through your own values file when targeting a different cluster. Do not commit environment-specific secrets.
 
@@ -90,7 +90,7 @@ kubectl config current-context
 kubectl get nodes
 ```
 
-Create the namespace and the Grafana Secret before installing, because the chart does not template either:
+Create the namespace and the Grafana Secret before installing manually, because the chart does not template either. The GitHub Actions deploy workflow performs these steps automatically when you deploy through the pipeline:
 
 ```sh
 kubectl create namespace doc-system --dry-run=client -o yaml | kubectl apply -f -
@@ -101,7 +101,7 @@ kubectl -n doc-system create secret generic grafana-admin \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Install with the EKS values file. `values-eks.yaml` points the four images at Amazon ECR and enables a `gp3` StorageClass, which the chart creates before the PVCs. Run this from the repository root:
+Install with the EKS values file. `values-eks.yaml` points the four images at Amazon ECR, enables a `gp3` StorageClass (created before the PVCs), and enables an internet-facing ALB Ingress for `doc-service`. Run this from the repository root:
 
 ```sh
 helm upgrade --install doc-stack ./sre/charts/doc-stack \
@@ -112,6 +112,16 @@ helm upgrade --install doc-stack ./sre/charts/doc-stack \
 ```
 
 Nodes pull from ECR through the managed node group's IAM role, which includes `AmazonEC2ContainerRegistryReadOnly`. No image pull Secret is required.
+
+The ALB Ingress requires the AWS Load Balancer Controller and the IRSA role created by Terraform. The deploy workflow installs the controller automatically. For a manual install, run the Helm command in the [Terraform README](../../terraform/README.md#github-actions-deploy-pipeline). After the controller creates the ALB, read its public DNS name:
+
+```sh
+kubectl -n doc-system get ingress doc-service
+kubectl -n doc-system get ingress doc-service \
+  -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
+```
+
+Only `doc-service` is exposed publicly; Prometheus and Grafana stay on ClusterIP Services.
 
 The workflow publishes `latest` and `<branch>-<YYYYMMDDHHMM>`. Pin a specific build by overriding the four tags:
 
@@ -128,9 +138,13 @@ helm upgrade --install doc-stack ./sre/charts/doc-stack \
 
 If you deploy to another AWS account or region, update the registry in `values-eks.yaml`. The `ecr_registry` Terraform output prints the correct value.
 
+### Manual production deploy from GitHub Actions
+
+The workflow at [`.github/workflows/deploy-prod.yml`](../../../.github/workflows/deploy-prod.yml) is triggered manually via **Actions → Deploy to production → Run workflow** with an `image_tag` input. It installs the AWS Load Balancer Controller, automates the namespace and Grafana Secret, runs `helm upgrade --install` with all four workloads pinned to the supplied tag, and prints the public ALB URL. Grafana credentials come from the `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` repository secrets. See [the Terraform deploy pipeline section](../../terraform/README.md#github-actions-deploy-pipeline) for the required AWS user and repository secrets.
+
 ## Access
 
-ClusterIP Services are internal. Forward them for local access, each in its own terminal:
+On EKS, `doc-service` is reachable through the public ALB DNS name shown by `kubectl -n doc-system get ingress doc-service`. Prometheus and Grafana remain internal. On kind, and for internal EKS components, forward ClusterIP Services for local access, each in its own terminal:
 
 ```sh
 kubectl -n doc-system port-forward svc/doc-service 8080:8080
@@ -158,7 +172,7 @@ done
 ```sh
 helm -n doc-system status doc-stack
 helm -n doc-system list
-kubectl -n doc-system get deployments,pods,services,pvc
+kubectl -n doc-system get deployments,pods,services,pvc,ingress
 kubectl -n doc-system rollout status deployment/doc-service
 ```
 
@@ -199,7 +213,7 @@ Rollback reverts chart-managed resources. It does not restore data written to a 
 helm -n doc-system uninstall doc-stack
 ```
 
-This removes chart-managed Deployments, Services, and ConfigMaps. Both PersistentVolumeClaims carry `helm.sh/resource-policy: keep`, so Helm intentionally leaves them in place to protect your data. Delete them explicitly when you no longer need the data:
+This removes chart-managed Deployments, Services, ConfigMaps, and the ALB Ingress (the AWS Load Balancer Controller deletes the ALB). Both PersistentVolumeClaims carry `helm.sh/resource-policy: keep`, so Helm intentionally leaves them in place to protect your data. Delete them explicitly when you no longer need the data:
 
 ```sh
 kubectl -n doc-system delete pvc prometheus-data grafana-data
@@ -270,6 +284,7 @@ charts/doc-stack/
     ├── grafana-deployment.yaml
     ├── grafana-pvc.yaml
     ├── grafana-service.yaml
+    ├── ingress.yaml
     └── storageclass.yaml
 ```
 
