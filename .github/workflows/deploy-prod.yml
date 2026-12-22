@@ -123,18 +123,29 @@ jobs:
           kubectl -n "$NAMESPACE" get ingress
           helm -n "$NAMESPACE" status doc-stack
 
-          for _ in $(seq 1 30); do
+          deadline=$((SECONDS + 600))
+          url=""
+          while [ "$SECONDS" -lt "$deadline" ]; do
             alb_host="$(kubectl -n "$NAMESPACE" get ingress doc-service \
               -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
             if [ -n "$alb_host" ]; then
               url="http://${alb_host}"
-              echo "Public URL: ${url}"
-              echo "### Public URL: ${url}" >> "$GITHUB_STEP_SUMMARY"
-              curl -fsS --max-time 10 --retry 12 --retry-delay 10 --retry-all-errors "${url}/health"
-              exit 0
+              if curl -fsS --max-time 10 "${url}/health"; then
+                echo
+                echo "Public URL: ${url}"
+                echo "### Public URL: ${url}" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              echo "Waiting for ${url}/health (DNS or ALB not ready yet)..."
+            else
+              echo "Waiting for Ingress to receive an ALB hostname..."
             fi
             sleep 10
           done
 
-          echo "Ingress has no ALB hostname yet; check the AWS Load Balancer Controller logs." >&2
+          if [ -n "$url" ]; then
+            echo "ALB hostname is ${url}, but /health did not respond within 10 minutes." >&2
+          else
+            echo "Ingress has no ALB hostname after 10 minutes; check the AWS Load Balancer Controller logs." >&2
+          fi
           exit 1
