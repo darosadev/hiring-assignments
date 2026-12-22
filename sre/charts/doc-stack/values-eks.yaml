@@ -10,10 +10,10 @@
 #
 #   helm upgrade --install doc-stack ./charts/doc-stack \
 #     -n doc-system -f ./charts/doc-stack/values-eks.yaml \
-#     --set docService.image.tag=feat-infra-202612221145 \
-#     --set dummyService.image.tag=feat-infra-202612221145 \
-#     --set prometheus.image.tag=feat-infra-202612221145 \
-#     --set grafana.image.tag=feat-infra-202612221145
+#     --set docService.image.tag=master-202612221145 \
+#     --set dummyService.image.tag=master-202612221145 \
+#     --set prometheus.image.tag=master-202612221145 \
+#     --set grafana.image.tag=master-202612221145
 
 dummyService:
   replicas: 2
@@ -52,9 +52,11 @@ ingress:
     alb.ingress.kubernetes.io/scheme: internet-facing
     alb.ingress.kubernetes.io/target-type: ip
     alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
-    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/healthcheck-path: /api/health
   path: /
   pathType: Prefix
+  serviceName: grafana
+  servicePort: 3000
 
 storageClass:
   create: true

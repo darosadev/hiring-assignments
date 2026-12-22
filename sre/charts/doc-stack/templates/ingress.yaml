@@ -1,10 +1,12 @@
 {{- if .Values.ingress.enabled }}
+{{- $serviceName := .Values.ingress.serviceName | default .Values.grafana.name }}
+{{- $servicePort := .Values.ingress.servicePort | default .Values.grafana.service.port }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ .Values.docService.name }}
+  name: {{ $serviceName }}
   labels:
-    app.kubernetes.io/name: {{ .Values.docService.name }}
+    app.kubernetes.io/name: {{ $serviceName }}
     {{- include "doc-stack.labels" . | nindent 4 }}
   {{- with .Values.ingress.annotations }}
   annotations:
@@ -19,7 +21,7 @@ spec:
             pathType: {{ .Values.ingress.pathType }}
             backend:
               service:
-                name: {{ .Values.docService.name }}
+                name: {{ $serviceName }}
                 port:
-                  number: {{ .Values.docService.service.port }}
+                  number: {{ $servicePort }}
 {{- end }}

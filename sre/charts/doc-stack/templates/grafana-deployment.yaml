@@ -50,6 +50,8 @@ spec:
                   key: {{ .Values.grafana.admin.passwordKey }}
             - name: GF_USERS_ALLOW_SIGN_UP
               value: "false"
+            - name: GF_METRICS_ENABLED
+              value: "false"
             - name: GF_ANALYTICS_REPORTING_ENABLED
               value: "false"
             - name: GF_ANALYTICS_CHECK_FOR_UPDATES

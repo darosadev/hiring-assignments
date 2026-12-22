@@ -114,7 +114,7 @@ helm upgrade --install doc-stack ./sre/charts/doc-stack \
   --wait --timeout 10m
 ```
 
-`values-eks.yaml` points the four images at the ECR registry, enables the chart's `gp3` StorageClass, and enables an internet-facing ALB Ingress for `doc-service`. The AWS Load Balancer Controller must be installed (the deploy workflow installs it automatically; see below for the manual command). See the [chart README](../charts/doc-stack/README.md#deploy-to-eks) for the namespace and Grafana Secret setup and for pinning a build tag.
+`values-eks.yaml` points the four images at the ECR registry, enables the chart's `gp3` StorageClass, and enables an internet-facing ALB Ingress for `grafana`. Only Grafana is public and it is protected by the `grafana-admin` login; Prometheus and the application services stay on ClusterIP Services. The AWS Load Balancer Controller must be installed (the deploy workflow installs it automatically; see below for the manual command). See the [chart README](../charts/doc-stack/README.md#deploy-to-eks) for the namespace and Grafana Secret setup and for pinning a build tag.
 
 The `ecr_registry` output prints the registry host to use if you deploy to another account or region.
 
@@ -154,11 +154,11 @@ Repository **variables** used by the workflows:
 
 The workflow at [`.github/workflows/deploy-prod.yml`](../../.github/workflows/deploy-prod.yml) is triggered **manually only**:
 
-- Open **Actions → Deploy to production → Run workflow** and enter a required `image_tag`, such as `master-202612221145` or `feat-infra-202612221145`
+- Open **Actions → Deploy to production → Run workflow** and enter a required `image_tag`, such as `master-202612221145`
 - Installs or upgrades the AWS Load Balancer Controller (`3.8.0`) using the Terraform-created IRSA role
 - Creates or updates the `doc-system` namespace and the `grafana-admin` Secret from `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`
 - Runs `helm upgrade --install` with that tag and `--atomic --wait`
-- Waits for the public ALB hostname and verifies `http://<alb-hostname>/health`
+- Waits for the public ALB hostname and verifies Grafana at `http://<alb-hostname>/api/health`
 
 `build-push-images.yml` remains separate and still builds/publishes images to ECR on pushes and manual runs; it does not deploy. Rotate the deploy IAM user's access key periodically.
 
