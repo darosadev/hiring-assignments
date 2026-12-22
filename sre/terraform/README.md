@@ -67,7 +67,7 @@ Then configure the GitHub repository under **Settings → Secrets and variables 
 | `AWS_REGION` | Value of the `aws_region` output |
 | `AWS_ROLE_ARN` | Value of `github_actions_role_arn` |
 
-The workflow at [`.github/workflows/build-push-images.yml`](../../.github/workflows/build-push-images.yml) uses these variables on pushes to the configured branches and manual runs.
+The workflow at [`.github/workflows/build-push-images.yml`](../../.github/workflows/build-push-images.yml) uses these variables on pushes to `master`, pull requests (build/test only), and manual runs from `master`.
 
 ## EKS cluster
 

@@ -4,19 +4,7 @@ on:
   push:
     branches:
       - master
-    paths:
-      - "sre/doc-service/**"
-      - "sre/dummy-pdf-or-png/**"
-      - "sre/prometheus/**"
-      - "sre/grafana/**"
-      - ".github/workflows/build-push-images.yml"
   pull_request:
-    paths:
-      - "sre/doc-service/**"
-      - "sre/dummy-pdf-or-png/**"
-      - "sre/prometheus/**"
-      - "sre/grafana/**"
-      - ".github/workflows/build-push-images.yml"
   workflow_dispatch:
 
 permissions:
