@@ -42,6 +42,9 @@ grafana:
     repository: 058802515247.dkr.ecr.eu-west-1.amazonaws.com/doc-grafana
     tag: latest
     pullPolicy: Always
+  server:
+    rootUrl: /grafana/
+    serveFromSubPath: true
   persistence:
     storageClass: gp3
 
@@ -52,9 +55,13 @@ ingress:
     alb.ingress.kubernetes.io/scheme: internet-facing
     alb.ingress.kubernetes.io/target-type: ip
     alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
-    alb.ingress.kubernetes.io/healthcheck-path: /api/health
-  path: /
-  pathType: Prefix
+    alb.ingress.kubernetes.io/healthcheck-path: /grafana/api/health
+  paths:
+    - path: /grafana
+      pathType: Prefix
+    # Root requests hit Grafana, which redirects / to /grafana/.
+    - path: /
+      pathType: Prefix
   serviceName: grafana
   servicePort: 3000
 

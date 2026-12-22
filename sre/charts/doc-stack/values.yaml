@@ -68,6 +68,11 @@ grafana:
   service:
     type: ClusterIP
     port: 3000
+  server:
+    # Leave empty/false for root-path access (local kind). EKS sets these so
+    # Grafana is served under the ALB's /grafana path.
+    rootUrl: ""
+    serveFromSubPath: false
   admin:
     existingSecret: grafana-admin
     userKey: admin-user
@@ -91,6 +96,9 @@ ingress:
   enabled: false
   className: alb
   annotations: {}
+  # Optional per-path rules. When set, these take precedence over the single
+  # path/pathType/serviceName/servicePort settings below.
+  paths: []
   path: /
   pathType: Prefix
   serviceName: grafana

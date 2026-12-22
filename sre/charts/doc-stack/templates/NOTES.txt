@@ -4,12 +4,12 @@ Internal service addresses:
   Documents: http://{{ .Values.docService.name }}:{{ .Values.docService.service.port }}
   Upstream:  http://{{ .Values.dummyService.name }}:{{ .Values.dummyService.service.port }}
   Metrics:   http://{{ .Values.prometheus.name }}:{{ .Values.prometheus.service.port }}
-  Grafana:   http://{{ .Values.grafana.name }}:{{ .Values.grafana.service.port }}
+  Grafana:   http://{{ .Values.grafana.name }}:{{ .Values.grafana.service.port }}{{ if .Values.grafana.server.serveFromSubPath }}{{ .Values.grafana.server.rootUrl }}{{ end }}
 
 For local access, run these commands in separate terminals:
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Values.docService.name }} 8080:{{ .Values.docService.service.port }}
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Values.prometheus.name }} 9090:{{ .Values.prometheus.service.port }}
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Values.grafana.name }} 3001:{{ .Values.grafana.service.port }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Values.grafana.name }} 3001:{{ .Values.grafana.service.port }}  # http://localhost:3001{{ if .Values.grafana.server.serveFromSubPath }}{{ .Values.grafana.server.rootUrl }}{{ end }}
 
 Grafana credentials are read from the externally managed Secret:
   {{ .Values.grafana.admin.existingSecret }}

@@ -50,6 +50,14 @@ spec:
                   key: {{ .Values.grafana.admin.passwordKey }}
             - name: GF_USERS_ALLOW_SIGN_UP
               value: "false"
+            {{- if .Values.grafana.server.rootUrl }}
+            - name: GF_SERVER_ROOT_URL
+              value: {{ .Values.grafana.server.rootUrl | quote }}
+            {{- end }}
+            {{- if .Values.grafana.server.serveFromSubPath }}
+            - name: GF_SERVER_SERVE_FROM_SUB_PATH
+              value: "true"
+            {{- end }}
             - name: GF_METRICS_ENABLED
               value: "false"
             - name: GF_ANALYTICS_REPORTING_ENABLED

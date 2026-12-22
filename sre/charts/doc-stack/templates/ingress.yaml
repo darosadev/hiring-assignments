@@ -17,6 +17,17 @@ spec:
   rules:
     - http:
         paths:
+          {{- if .Values.ingress.paths }}
+          {{- range .Values.ingress.paths }}
+          - path: {{ .path | quote }}
+            pathType: {{ .pathType | default "Prefix" }}
+            backend:
+              service:
+                name: {{ .serviceName | default $serviceName }}
+                port:
+                  number: {{ .servicePort | default $servicePort }}
+          {{- end }}
+          {{- else }}
           - path: {{ .Values.ingress.path | quote }}
             pathType: {{ .Values.ingress.pathType }}
             backend:
@@ -24,4 +35,5 @@ spec:
                 name: {{ $serviceName }}
                 port:
                   number: {{ $servicePort }}
+          {{- end }}
 {{- end }}

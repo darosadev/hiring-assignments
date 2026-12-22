@@ -101,7 +101,7 @@ kubectl -n doc-system create secret generic grafana-admin \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Install with the EKS values file. `values-eks.yaml` points the four images at Amazon ECR, enables a `gp3` StorageClass (created before the PVCs), and enables an internet-facing ALB Ingress for `grafana`. Run this from the repository root:
+Install with the EKS values file. `values-eks.yaml` points the four images at Amazon ECR, enables a `gp3` StorageClass (created before the PVCs), configures Grafana to serve from the `/grafana/` subpath, and enables an internet-facing ALB Ingress for `grafana`. Run this from the repository root:
 
 ```sh
 helm upgrade --install doc-stack ./sre/charts/doc-stack \
@@ -121,7 +121,7 @@ kubectl -n doc-system get ingress grafana \
   -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
 ```
 
-Only Grafana is exposed publicly, protected by its admin login from the `grafana-admin` Secret. Grafana reaches Prometheus internally through Kubernetes DNS (`http://prometheus:9090`), while Prometheus scrapes `doc-service` internally. `doc-service`, `dummy-service`, and Prometheus stay on ClusterIP Services.
+Only Grafana is exposed publicly at `http://<alb-hostname>/grafana/` (root `/` redirects there), protected by its admin login from the `grafana-admin` Secret. Grafana reaches Prometheus internally through Kubernetes DNS (`http://prometheus:9090`), while Prometheus scrapes `doc-service` internally. `doc-service`, `dummy-service`, and Prometheus stay on ClusterIP Services.
 
 The workflow publishes `latest` and `<branch>-<YYYYMMDDHHMM>`. Pin a specific build by overriding the four tags:
 
@@ -140,11 +140,11 @@ If you deploy to another AWS account or region, update the registry in `values-e
 
 ### Manual production deploy from GitHub Actions
 
-The workflow at [`.github/workflows/deploy-prod.yml`](../../../.github/workflows/deploy-prod.yml) is triggered manually via **Actions → Deploy to production → Run workflow** with an `image_tag` input. It installs the AWS Load Balancer Controller, automates the namespace and Grafana Secret, runs `helm upgrade --install` with all four workloads pinned to the supplied tag, and prints the public ALB URL. Grafana credentials come from the `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` repository secrets. See [the Terraform deploy pipeline section](../../terraform/README.md#github-actions-deploy-pipeline) for the required AWS user and repository secrets.
+The workflow at [`.github/workflows/deploy-prod.yml`](../../../.github/workflows/deploy-prod.yml) is triggered manually via **Actions → Deploy to production → Run workflow** with an `image_tag` input. It installs the AWS Load Balancer Controller, automates the namespace and Grafana Secret, runs `helm upgrade --install` with all four workloads pinned to the supplied tag, and prints the public Grafana URL and dashboard URL. Grafana credentials come from the `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` repository secrets. See [the Terraform deploy pipeline section](../../terraform/README.md#github-actions-deploy-pipeline) for the required AWS user and repository secrets.
 
 ## Access
 
-On EKS, Grafana is reachable through the public ALB DNS name shown by `kubectl -n doc-system get ingress grafana`; sign in with the credentials stored in the `grafana-admin` Secret. Its dashboard is at `http://<alb-hostname>/d/doc-service-overview/doc-service-overview`. Prometheus, `doc-service`, and `dummy-service` remain internal. On kind, and for internal EKS components, forward ClusterIP Services for local access, each in its own terminal:
+On EKS, Grafana is reachable at `http://<alb-hostname>/grafana/` using the public ALB DNS name shown by `kubectl -n doc-system get ingress grafana`; sign in with the credentials stored in the `grafana-admin` Secret. Its dashboard is at `http://<alb-hostname>/grafana/d/doc-service-overview/doc-service-overview`. Prometheus, `doc-service`, and `dummy-service` remain internal. On kind, and for internal EKS components, forward ClusterIP Services for local access, each in its own terminal:
 
 ```sh
 kubectl -n doc-system port-forward svc/doc-service 8080:8080
@@ -156,8 +156,8 @@ Then open:
 
 - Document service: http://localhost:8080
 - Prometheus: http://localhost:9090
-- Grafana: http://localhost:3001
-- Dashboard: http://localhost:3001/d/doc-service-overview/doc-service-overview
+- Grafana: http://localhost:3001 (kind; on EKS port-forward it redirects to /grafana/)
+- Dashboard: http://localhost:3001/d/doc-service-overview/doc-service-overview (or /grafana/d/... on EKS)
 - Document service metrics: http://localhost:8080/metrics
 
 Generate traffic so Prometheus has something to scrape:
